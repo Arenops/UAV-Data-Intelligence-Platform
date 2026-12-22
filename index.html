@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UAV Data Intelligence Platform · 无人机航拍 3D 可视化引擎</title>
+  <link href="vendor/cesium/Widgets/widgets.css" rel="stylesheet" />
+  <script src="vendor/cesium/Cesium.js"></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="loading">
+    <div class="spinner"></div>
+    <div id="loadingText" style="font-family:monospace;color:#7dd3fc;">正在初始化三维地球与加载航拍遥测索引...</div>
+  </div>
+
+  <div id="cesiumContainer"></div>
+
+  <!-- Left Control Sidebar -->
+  <aside id="sidebar" class="glass">
+    <div class="side-header">
+      <h1><span class="dot-live"></span>航拍 3D 视锥体引擎</h1>
+      <div class="sub" id="dataRootLbl">正在读取数据源…</div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="view">三维图层</button>
+      <button class="tab-btn" data-tab="flights" id="flightTabBtn">架次</button>
+      <button class="tab-btn" data-tab="storage">硬盘评估</button>
+    </div>
+
+    <!-- Tab 1: View & Controls -->
+    <div class="tab-body active" id="tab-view">
+      <div class="section">
+        <div class="section-title">快速飞越航区</div>
+        <div class="region-grid" id="regionGrid"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">底图与高度基准</div>
+        <div class="control-row">
+          <label>三维底图</label>
+          <select id="basemapSel">
+            <option value="esri">Esri 卫星影像 (WGS-84)</option>
+            <option value="carto_dark">Carto 暗色科技图</option>
+            <option value="osm">OpenStreetMap</option>
+            <option value="offline">离线网格地球 (零外网)</option>
+          </select>
+        </div>
+        <div class="control-row">
+          <label>高程基准</label>
+          <select id="altModeSel">
+            <option value="rel_local">相对起飞面 (保留山体起伏)</option>
+            <option value="rel_flat">纯相对高度 (RelAlt)</option>
+            <option value="abs">绝对海拔 (AbsAlt, 配地形)</option>
+          </select>
+        </div>
+        <div class="control-row">
+          <label>点位着色</label>
+          <select id="colorModeSel">
+            <option value="kind">机型 / 载荷类型</option>
+            <option value="alt">相对飞行高度</option>
+            <option value="rtk">RTK 定位状态</option>
+            <option value="pitch">云台俯仰角 (正射/倾斜)</option>
+          </select>
+        </div>
+        <div class="legend" id="colorLegend"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">图层开关</div>
+        <div class="toggle-list">
+          <label class="toggle-item"><span>照片分布点位 (PointCloud)</span><input type="checkbox" id="chkPoints" checked /></label>
+          <label class="toggle-item"><span>相机 3D 视锥体 (Frustums)</span><input type="checkbox" id="chkFrustums" checked /></label>
+          <label class="toggle-item"><span>视频 SRT 三维轨迹 (601 条)</span><input type="checkbox" id="chkVideos" checked /></label>
+          <label class="toggle-item"><span>地面投影垂线 / 测距线</span><input type="checkbox" id="chkDropLines" /></label>
+          <label class="toggle-item"><span>3D 在线地形 (需公网/可选)</span><input type="checkbox" id="chkTerrain" /></label>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">视锥体参数 (Frustum)</div>
+        <div class="control-row">
+          <label>锥体长度</label>
+          <select id="frustumLenMode">
+            <option value="lrf">激光测距 LRF / 高度估算</option>
+            <option value="fixed">固定展示长度</option>
+          </select>
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>固定长度 / 缩放比例</span><span class="sv" id="valScale">1.0× / 30m</span></div>
+          <input type="range" id="rngFrustumScale" min="10" max="150" step="5" value="30" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>最大同时渲染视锥体数</span><span class="sv" id="valMaxF">1200</span></div>
+          <input type="range" id="rngMaxFrustums" min="100" max="4000" step="100" value="1200" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>视锥体面透明度</span><span class="sv" id="valAlpha">0.16</span></div>
+          <input type="range" id="rngAlpha" min="0" max="0.55" step="0.02" value="0.16" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>点大小 (像素)</span><span class="sv" id="valPtSize">4px</span></div>
+          <input type="range" id="rngPtSize" min="2" max="10" step="1" value="4" />
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">数据筛选</div>
+        <div class="control-row">
+          <label>载荷筛选</label>
+          <select id="kindFilter">
+            <option value="all">全部 (RGB + 多光谱)</option>
+            <option value="rgb_m4t">M4T 可见光 (21,156)</option>
+            <option value="rgb_m3m">M3M 可见光 (20,005)</option>
+            <option value="ms_station">M3M 多光谱站点 (4,941)</option>
+          </select>
+        </div>
+        <div class="control-row">
+          <label>拍摄视角</label>
+          <select id="pitchFilter">
+            <option value="all">全部视角</option>
+            <option value="nadir">仅正射 (≤ -75°)</option>
+            <option value="oblique">仅倾斜 (> -75°)</option>
+          </select>
+        </div>
+        <label class="toggle-item" style="margin-top:4px;"><span>仅显示 RTK 固定解 (Flag=50)</span><input type="checkbox" id="chkRtkOnly" /></label>
+      </div>
+    </div>
+
+    <!-- Tab 2: Flights List -->
+    <div class="tab-body" id="tab-flights">
+      <input type="text" id="flightSearch" class="search-input" placeholder="搜索架次名 (如: 松材线虫 / 双堡 / 白纸槽 / 安顺)..." />
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <button class="btn btn-sm" id="btnAllFlights" style="flex:1;justify-content:center;">显示全部架次</button>
+        <button class="btn btn-sm" id="btnResetCam" style="flex:1;justify-content:center;">重置全局视角</button>
+      </div>
+      <div id="flightList"></div>
+    </div>
+
+    <!-- Tab 3: Storage Evaluation -->
+    <div class="tab-body" id="tab-storage">
+      <div id="storageContent"></div>
+    </div>
+  </aside>
+
+  <!-- Top KPI Bar -->
+  <header id="topbar" class="glass">
+    <div class="kpi-strip">
+      <div class="kpi-item"><span class="val accent" id="kpiTotalPhotos">-</span><span class="lbl">总照片/多光谱站</span></div>
+      <div class="kpi-sep"></div>
+      <div class="kpi-item"><span class="val" id="kpiFlights">-</span><span class="lbl">航拍架次</span></div>
+      <div class="kpi-sep"></div>
+      <div class="kpi-item"><span class="val green" id="kpiRtk">-</span><span class="lbl">RTK 固定解</span></div>
+      <div class="kpi-sep"></div>
+      <div class="kpi-item"><span class="val amber" id="kpiLrf">-</span><span class="lbl">激光测距 LRF</span></div>
+      <div class="kpi-sep"></div>
+      <div class="kpi-item"><span class="val" id="kpiFrustums">0</span><span class="lbl">当前视锥体数</span></div>
+      <div class="kpi-sep"></div>
+      <div class="kpi-item"><span class="val" id="kpiRawSize">-</span><span class="lbl">原始目录总容量</span></div>
+    </div>
+    <div class="top-actions">
+      <button class="btn" id="btnRenderVisibleFrustums" title="根据当前3D视野自动生成视锥体">刷新视野视锥体</button>
+      <button class="btn primary" id="btnResetAll">全局视角</button>
+    </div>
+  </header>
+
+  <!-- Right Photo Inspector Drawer -->
+  <aside id="inspector" class="glass">
+    <div class="insp-header">
+      <h3 id="inspTitle">照片详情</h3>
+      <button class="insp-close" id="inspClose">×</button>
+    </div>
+    <div class="insp-body">
+      <div class="thumb-wrap" id="thumbWrap" title="点击查看原图">
+        <div class="thumb-loading" id="thumbLoading">正在从本地读取并生成缩略图...</div>
+        <img id="inspImg" alt="preview" />
+        <div class="thumb-tag" id="inspBadge">-</div>
+      </div>
+      <div class="insp-nav" style="margin-bottom:10px;">
+        <button class="btn btn-sm" id="btnPrevPhoto">← 上一张</button>
+        <button class="btn btn-sm" id="btnFlyPhoto">聚焦视锥体</button>
+        <button class="btn btn-sm" id="btnNextPhoto">下一张 →</button>
+      </div>
+      <div class="meta-grid" id="inspMeta"></div>
+    </div>
+  </aside>
+
+  <div id="statusPill" class="glass">提示：左键点击照片点/视锥体预览原图 · 在「架次」栏选择某架次可显示完整视锥体阵列</div>
+
+  <!-- Full-resolution Modal -->
+  <div id="modal">
+    <button class="m-close" id="modalClose">×</button>
+    <img id="modalImg" alt="full" />
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

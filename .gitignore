@@ -1,0 +1,9 @@
+# Windows 系统垃圾文件
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# 编辑器临时文件
+*.tmp
+*~
